@@ -9,7 +9,7 @@ from pathlib import Path
 from report_quant_coverage import classify_role, read_header
 
 
-def inventory(artifact):
+def inventory(artifact, *, details=False):
     root = Path(artifact)
     index = root / "model.safetensors.index.json"
     weight_map = None
@@ -22,6 +22,7 @@ def inventory(artifact):
         shards = sorted(root.glob("*.safetensors"))
     seen = set()
     totals = Counter()
+    tensors = {}
     for shard in shards:
         header = read_header(shard)
         header.pop("__metadata__", None)
@@ -38,6 +39,8 @@ def inventory(artifact):
                 raise ValueError(f"Invalid tensor offsets: {shard}/{name}")
             intervals.append((start, end))
             totals[classify_role(name)] += end - start
+            if details:
+                tensors[name] = {"dtype": meta["dtype"], "shape": meta["shape"], "bytes": end - start}
         cursor = 0
         for start, end in sorted(intervals):
             if start != cursor:
@@ -50,14 +53,19 @@ def inventory(artifact):
     total = sum(totals.values())
     if not total:
         raise ValueError("No checkpoint payload found")
-    return {"payload_bytes": total, "roles": [
+    result = {"payload_bytes": total, "roles": [
         {"role": role, "bytes": count, "share": count / total}
         for role, count in totals.most_common()
     ]}
+
+    if details:
+        result["tensors"] = tensors
+    return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("artifact", type=Path)
+    parser.add_argument("--details", action="store_true", help="Include physical tensor shapes, dtypes and bytes")
     args = parser.parse_args()
-    print(json.dumps(inventory(args.artifact), ensure_ascii=False, indent=2))
+    print(json.dumps(inventory(args.artifact, details=args.details), ensure_ascii=False, indent=2))

@@ -32,7 +32,7 @@ description: >-
 使用本仓脚本完成流程。用户给了可用服务或容器时直接复用。只有镜像时，按 [01](references/01-env-docker.md) 准备环境，用实际模型和量化加载入口启动服务，再按 [04 §3.1.1](references/04-verify-eval.md#311-服务适配与冒烟) 核对模型身份、TP 和量化分发。模型加载失败时，按该节定位和适配后复跑冒烟。
 
 - 普通量化按约定范围构建，校验产物与实际内核，做长生成检查和相对同版本原版的 EvalScope HumanEval 验收。超线先修复精度。已有同口径达标权重和证据可直接复用。
-- 极致量化从达标参考继续，执行 [22 §9–10](references/22-auto-quantize.md)：按实际权重体积占比和业务累计 GEMM 耗时筛选，只为有收益的少数热点构建候选。新增 BF16/FP8 主干投影先试 W8A8；使用 DSpark 且草稿含 MoE 时，另验草稿专家 W4A8 和真实投机解码。
+- 极致 MoE 的首轮对范围内全部路由专家固定 W4A8，直接生成精确目标配方。仅在可比实测出现精度问题时搜索敏感组并回退 W8A8；用户明确指定混合位宽时按其约束执行。取得达标参考后，执行 [22 §9–10](references/22-auto-quantize.md)：按实际权重体积占比和业务累计 GEMM 耗时筛选，只为有收益的少数热点构建候选。新增 BF16/FP8 主干投影先试 W8A8；使用 DSpark 且草稿含 MoE 时，另验草稿专家 W4A8 和真实投机解码。
 - 用 [单项迭代与验收](references/04-verify-eval.md) 区分精度修复和扩围。前者比较教师 KL 改善，后者按预设 KL 容差和体积或速度收益入围。组合后重跑长生成及全量 HumanEval，相对普通量化参考验证收益。保留已达标参考与每轮证据，预算或热点耗尽时返回已验收最优产物。
 
 ## 执行
@@ -130,3 +130,7 @@ python3 ./skills/scripts/score_quant_methods.py --model <HF目录> --quant-root 
 `model_xray` 无非零退出码语义，读其 JSON。`<期望值>` 对照 `04` §1.1（多为 `compressed-tensors`）。AutoQuantize 普通角色方案见 `22` §6，极致模式逐模块精确目标见 §9。
 `score_quant_methods`：工程匹配度；改分见 `07`；推荐阶段按 `06` 展示。
 `report_quant_coverage` 在产物校验后运行（`04` §2.1），默认按角色汇总和按需导出全量明细。
+
+## 从已量化权重继续搜索
+
+收到已有量化 checkpoint 的极致量化任务时，使用 `quant_agent.py search`。按运行时运算发现候选、补测缺失证据、按模块影响快筛并保留已验收回退点。预算与停止规则见[已有 checkpoint 的多轮搜索](references/23-checkpoint-search.md)。

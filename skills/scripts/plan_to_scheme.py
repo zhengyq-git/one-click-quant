@@ -398,6 +398,23 @@ def exact_config_groups(plan):
     searched = {n for n, m in plan["modules"].items() if m["status"] == "searched"}
     if not bits or set(bits) != searched or set(bits).intersection(plan["excluded_modules"]):
         raise ValueError("Selected modules differ from the plan inventory")
+    return _groups_from_bits(bits)
+
+
+def fixed_routed_w4_groups(targets):
+    """Build a fixed recipe from exact module names inventoried by the model adapter."""
+    if not isinstance(targets, list) or not targets:
+        raise ValueError("Expected a nonempty JSON list of exact routed expert module names")
+    for name in targets:
+        if (not isinstance(name, str) or not name or name != name.strip()
+                or name.startswith("re:") or any(char in name for char in "*?[]")):
+            raise ValueError(f"Invalid routed expert target: {name!r}")
+    if len(set(targets)) != len(targets):
+        raise ValueError("Duplicate routed expert target")
+    return _groups_from_bits(dict.fromkeys(targets, 4))
+
+
+def _groups_from_bits(bits):
     groups = {}
     for name, bit in sorted(bits.items()):
         if type(bit) is not int or bit not in (4, 8) or not name or name.startswith("re:"):
@@ -417,10 +434,12 @@ def exact_config_groups(plan):
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--routed-w4-targets", type=Path,
+                        help="JSON list of exact routed expert modules for a fixed W4A8 first round")
+    source.add_argument(
         "--plan",
         type=Path,
-        required=True,
         help="autoquantize_plan.json from utils.auto_quantize",
     )
     parser.add_argument(
@@ -480,16 +499,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="Write per-module compressed-tensors config_groups instead of a role summary")
     args = parser.parse_args(list(argv) if argv is not None else None)
 
-    plan = _load_json(args.plan)
-    if args.exact_targets:
+    if args.exact_targets or args.routed_w4_targets is not None:
         if any((args.merge_into, args.strip_private, args.profile, args.atoms, args.scheme_name,
                 args.a8 is not None, args.group_size != 128)):
-            parser.error("role-summary options cannot be combined with --exact-targets")
-        groups = exact_config_groups(plan)
+            parser.error("role-summary options cannot be combined with exact target output")
+        if args.routed_w4_targets is not None:
+            groups = fixed_routed_w4_groups(_load_json(args.routed_w4_targets))
+        else:
+            groups = exact_config_groups(_load_json(args.plan))
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(groups, indent=2) + "\n")
-        print(f"[wrote] {args.out} ({len(plan['module_bits'])} exact targets)")
+        count = sum(len(group["targets"]) for group in groups.values())
+        print(f"[wrote] {args.out} ({count} exact targets)")
         return 0
+    plan = _load_json(args.plan)
     if args.profile is not None:
         role_patterns = _profile_patterns(_load_json(args.profile))
     else:

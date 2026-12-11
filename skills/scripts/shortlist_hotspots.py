@@ -38,6 +38,28 @@ def shortlist(groups, top, budget, objective):
             "pending_gain_evidence": sorted(name for name in hotspots if groups[name].get(gain) is None)}
 
 
+def next_experiment(items, state, spec):
+    """Compare verified gains after inexpensive probes; preserve untaken tasks at stop."""
+    if state["builds"] >= spec["budget"]["builds"]:
+        return "stop", "build_budget_exhausted"
+    # When resuming a mixed routed recipe, test the fixed routed W4 alternative first.
+    first = [i for i in items if i.get("routed_first") and i["status"] in {"probe", "ready"}]
+    if first and (any(i["status"] == "ready" for i in first) or state["probes"] < spec["budget"]["probes"]):
+        items = first
+    pending = [item for item in items if item["status"] in {"inspect", "probe"}]
+    if pending and state["probes"] < spec["budget"]["probes"]:
+        best = max(pending, key=lambda item: (item["priority"], item["status"]=="probe"))
+        return best["status"], best
+    ready = [item for item in items if item["status"] == "ready"]
+    if ready:
+        return "build", max(ready, key=lambda item: item["gain"])
+    if pending:
+        return "stop", "probe_budget_exhausted"
+    if any(item["status"] == "low_gain" for item in items):
+        return "stop", "remaining_gain_below_threshold"
+    return "stop", "candidates_exhausted"
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("groups", type=Path)

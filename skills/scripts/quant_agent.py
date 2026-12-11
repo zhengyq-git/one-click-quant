@@ -324,13 +324,16 @@ def round_kl(spec, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("service", "round"))
+    parser.add_argument("action", choices=("service", "round", "search"))
     parser.add_argument("--spec", required=True, type=Path, help="Trusted local JSON specification")
     parser.add_argument("--out", required=True, type=Path, help="New log and result directory")
     args = parser.parse_args()
     try:
         spec = json.loads(args.spec.read_text(encoding="utf-8"))
-        if args.action == "round":
+        if args.action == "search":
+            from search_quant import run_search
+            run_search(spec, args.out)
+        elif args.action == "round":
             round_kl(spec, args.out)
         else:
             args.out.mkdir(parents=True)
@@ -339,7 +342,7 @@ def main():
                     run(spec["run"], args.out / "probe.log")
     except (KeyError, TypeError, ValueError, OSError, re.error, subprocess.SubprocessError) as error:
         parser.exit(1, f"{args.action} failed: {error}\n")
-    print(args.out / ("result.json" if args.action == "round" else "service.json"))
+    print(args.out / ("result.json" if args.action != "service" else "service.json"))
 
 
 if __name__ == "__main__":
