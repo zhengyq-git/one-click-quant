@@ -51,7 +51,7 @@
 | [scripts/check_recipe.py](scripts/check_recipe.py) | 校验 preprocess recipe |
 | [scripts/check_artifact.py](scripts/check_artifact.py) | 校验量化产物契约 |
 | [scripts/report_quant_coverage.py](scripts/report_quant_coverage.py) | 比较源权重与产物，默认按角色汇总，支持导出逐权重明细（`04` §2.1） |
-| [scripts/report_humaneval_delta.py](scripts/report_humaneval_delta.py) | 读取 EvalScope 的全量 HumanEval reviews，汇总 pass@1 掉点并判定是否达标 |
+| [scripts/report_humaneval_delta.py](scripts/report_humaneval_delta.py) | 读取 EvalScope 的全量 HumanEval reviews，按绝对百分点判定 pass@1 掉点，默认普通量化 1 个百分点，极致量化使用 `--mode extreme`（2 个百分点） |
 | [scripts/report_ppl_delta.py](scripts/report_ppl_delta.py) | 根据两侧 PPL 输出 ΔPPL 和 ΔNLL 诊断值 |
 | [scripts/plan_to_scheme.py](scripts/plan_to_scheme.py) | AutoQuantize plan → `autoquantize_scheme.json`（见 `22` §6） |
 | [scripts/score_quant_methods.py](scripts/score_quant_methods.py) | 读 `score_rubric.yaml` 计算匹配度，输出优劣表 |

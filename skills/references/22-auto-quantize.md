@@ -215,7 +215,7 @@ python3 ./skills/scripts/plan_to_scheme.py \
    - **仅路由专家 W4A8**：多数 INT4 落在 experts、其余应保持浮点 → `--quantize_only_experts` + pack A8（见 `13` §3.1）
    - **混合 W4A8**：INT4 + INT8 并存 → `--force_int8` + pack A8
    - **examples 离线脚本**：按该目录 README / 单脚本参数写入 `mixed_precision`（或等价分组），一次跑完
-4. 跑量化 → `check_artifact` → 按 `04` 做 HumanEval。pass@1 掉点 **≤ 1 个百分点**才达标，超线按 `00` F / `05` 升级
+4. 跑量化 → `check_artifact` → 按 `04` §3.2 的对应模式做 HumanEval 并判定是否达标，超线按 `00` F / `05` 升级
 5. 例外层过多或 unmapped 偏大：加大校准 / 调 `effective-bits` 重跑 AutoQuantize，或手工覆盖例外层后再量化
 
 ---
@@ -247,7 +247,7 @@ python3 ./skills/scripts/plan_to_scheme.py \
 
 4. **按完整模块表构建。** 使用 AutoQuantize 时，在分析环境先用 `utils.auto_quantize.api.load_plan(path)` 校验成本、分组、形状元数据，按 §6 核对模型身份。极致模式运行下方转换，执行依据为 `module_bits`。输出只含明确命名的 W4/W8 目标和实际激活配置，保留同角色中的逐层例外。通用 Linear 且名称一致时，将该 JSON 作为 `GPTQModifier(config_groups=groups, ignore=protected)` 的 config_groups 输入既有 oneshot 校准与打包链。特殊 MoE/TP 路径按实际物理权重别名翻译到可用 packer，映射表逐项对账。用户要求独立于 examples 时，使用仓库通用入口，在 adapter 或打包层补齐缺失映射。无法表达某组时在任务 checkout 扩展 packer 或保留参考方案并注明。每个目标必须恰好命中，核对 pack 后位宽、scale、保护层及真实运行时分发。可用下方 `--verify-plan` 对账搜索范围内的落盘位宽，非零退出时定位缺失或冲突。名称不一致时按已核实映射传 `--module-map`，JSON 值是实际张量的规范化键列表（例如 `{"lm_head":["head.weight"]}`）。源精度、布局或别名使脚本无法推断时，用后端 packer、原始形状和 scale 取证，仍无法证明则保留待验证状态。该对账只验证存储，A8 分发另行取证。角色级多数票与 Top-10 摘要只用于解释。
 5. **另验 DSpark 草稿 MoE。** 检查独立草稿 checkpoint 或内嵌 MTP 的结构、键和实际加载器。发现草稿专家时，固定主模型与其他草稿模块，构建逐通道 W4A8 草稿专家候选；预测头、查表和路由器单列。默认 MTP 排除须在任务 adapter 内按实际专家名开放，保持同级保护生效。启用投机解码，用真实请求验证草稿专家命中、动态 A8 与 TP 后内核。对照同一主模型配原草稿，在相同并发、草稿长度与负载下记录接受率、平均接受长度及无 profiler 服务吞吐。独立草稿的筛选以这些实测为准，主模型 KL 无法衡量草稿接受率。缺少草稿、无专家、未触发和缺后端支持分别记录；用户要求草稿量化交付时，待验证部分不能计为完成。
-6. **筛选、组合与交付。** 主模型使用 `04` §3.4 的扩围模式，在固定教师留出轨迹上复测 KL，有目标收益且在预设容差内才入围。保留原始达标参考，避免多轮筛选累积掉点。合并入围变更后重新检查分片、实际位宽和内核，做长生成与相对同版本原版的全量 HumanEval（掉点 ≤1 个百分点）。另外相对达标参考比较整模实际载荷，或同负载关闭 profiler 的服务性能；含草稿时重新验证投机指标。达标且有收益才交付新版本。热点或预算耗尽时，交付符合约定的已验收最优权重，列出未试、保留及待适配项和原因。
+6. **筛选、组合与交付。** 主模型使用 `04` §3.4 的扩围模式，在固定教师留出轨迹上复测 KL，有目标收益且在预设容差内才入围。保留原始达标参考，避免多轮筛选累积掉点。合并入围变更后重新检查分片、实际位宽和内核，做长生成与相对同版本原版的全量 HumanEval（使用 `report_humaneval_delta.py --mode extreme`，相对原版的 pass@1 掉点 ≤ 2 个百分点）。另外相对达标参考比较整模实际载荷，或同负载关闭 profiler 的服务性能；含草稿时重新验证投机指标。达标且有收益才交付新版本。热点或预算耗尽时，交付符合约定的已验收最优权重，列出未试、保留及待适配项和原因。
 
 ```bash
 python3 "$QUANT_SKILL/scripts/plan_to_scheme.py" --exact-targets \

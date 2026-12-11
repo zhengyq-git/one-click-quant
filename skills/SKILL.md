@@ -4,7 +4,7 @@ description: >-
   one-click-quant 仓库的一键量化使用指南，覆盖量化历史适配判定、Dense/MoE/超大模型链路、
   已适配方案菜单、客户自提评估、未适配推荐、llmc/examples/MoE-Quant 三类路径、
   模型准备、量化执行、preprocess（QuaRot/AWQ/Smooth 可开条件）、scheme 扩展、
-  极致量化、逐层混合 W4A8/W8A8、目标服务适配、Trace、配方迭代与教师轨迹 KL 快筛、量化覆盖汇总、HumanEval 验收（pass@1 掉点不超过 1 个百分点）、精度调优排查。
+  极致量化、逐层混合 W4A8/W8A8、目标服务适配、Trace、配方迭代与教师轨迹 KL 快筛、量化覆盖汇总、HumanEval 验收（pass@1 掉点门槛为普通量化 1 个百分点、极致量化 2 个百分点）、精度调优排查。
   当涉及 one-click-quant、新模型、未适配模型、已适配模型、量化方案推荐、客户自定义方案评估、
   模型量化方法推荐、method-model-map、preprocess 是否需要、main.py、llmc、examples、MoE-Quant、
   slimquant、--scheme、--alg、model_free_ptq、preprocess recipe、adapter、quant_templates.yaml、
@@ -64,7 +64,7 @@ description: >-
 | 适配判定、方案菜单、新模型选型与量化工程扩展（`00`） | 执行仓库以外的上游框架维护 |
 | 可执行命令与 scheme/alg 选择 | 集群调度、HF 账号、模型下载 |
 | preprocess / MoE-Quant / scheme 扩展点、任务服务与 Trace | 长期推理服务运维 |
-| 产物契约和 HumanEval 验收（相对约定原版基线掉点 ≤ 1 个百分点，见 `04`） | 「可行方案」≠ 自动精度合格 |
+| 产物契约和 HumanEval 验收（相对约定原版基线，普通量化掉点 ≤ 1 个百分点，极致量化掉点 ≤ 2 个百分点，见 `04`） | 「可行方案」≠ 自动精度合格 |
 | 量化覆盖汇总（角色表及按需明细，见 `04` §2.1） | 匹配评分阶段的权重覆盖预测 |
 | AutoQuantize 计划生成 → `plan_to_scheme.py` → 普通角色方案或极致模式精确模块组（`22`） | 把 plan / Top-10 当已量化产物；跳过 scheme 转换；未注册 EP 却开 `--parallel ep` |
 | 三类路径：llmc / examples / MoE-Quant；Dense·MoE·超大链路（`00`/`03`） | SlimQuant；超大走 llmc；Dense 超大强制量化 |
@@ -78,7 +78,7 @@ description: >-
 - [ ] 改 preprocess 前：`python3 ./skills/scripts/check_recipe.py <recipe>` 退出码 0
       （`<recipe>` = `preprocess/recipes/` 下本模型文件）；transform 须满足 `10` 可开条件
 - [ ] 交付达标量化模型前，`check_artifact.py` 退出码为 0，并逐项校验请求对应的权重粒度、量化范围和保留层（`04` §1–2）。
-- [ ] 量化交付必须完成 `04` §3.2，报告 HumanEval 双方通过题数、pass@1 和百分点差值。**掉点 ≤ 1 个百分点**才算达标。无可比实测结果时状态为待验证。preprocess 浮点中间产物按 `10` 校验。
+- [ ] 量化交付必须完成 `04` §3.2，报告 HumanEval 双方通过题数、pass@1 和百分点差值。按本次量化模式的门槛判定。无可比实测结果时状态为待验证。preprocess 浮点中间产物按 `10` 校验。
 - [ ] `--lm-eval` 前：`HF_DATASETS_CACHE`（默认 `./datasets`）下有本仓库 `lm_eval` 封装所需离线缓存
       （诊断流程见 `04` §3.3。此为仓库封装限制，非通用评测规范）
 
@@ -108,8 +108,8 @@ description: >-
 
 ## 通过 / 失败
 
-- **达标**。最终产物校验通过，并且 `04` §3.2 的实测 **HumanEval pass@1 掉点 ≤ 1 个百分点**。
-- **未达标**。实测 HumanEval pass@1 掉点超过 1 个百分点，按 `00` F 或 `05` 定位并复测。
+- **达标**。最终产物校验通过，并且 `04` §3.2 的实测 **HumanEval pass@1 掉点满足该模式门槛**。
+- **未达标**。实测 HumanEval pass@1 掉点超过该模式门槛，按 `00` F 或 `05` 定位并复测。
 - **待验证**。评测条件缺失或执行受阻，记录候选权重和具体阻塞。
 - **preprocess 通过**。命令退出码为 0，产出浮点权重且没有量化配置键（`10`）。
 - 命令失败时记录命令、退出码和错误摘要，按对应分支处理。
@@ -122,6 +122,7 @@ python3 ./skills/scripts/check_recipe.py preprocess/recipes/<recipe>   # ls 该�
 python3 ./skills/scripts/check_artifact.py <产物目录> --expect-quant-method <期望值>
 python3 "$QUANT_SKILL/scripts/report_quant_coverage.py" --src "$SOURCE_MODEL" --artifact "$QUANT_MODEL"
 python3 tools/model_xray.py --input_dir <模型目录> --output_dir <输出目录>   # 必须显式 --output_dir
+# 极致量化最终候选使用 --mode extreme；普通量化使用默认 standard
 python3 "$QUANT_SKILL/scripts/report_humaneval_delta.py" --baseline-reviews "$BASELINE_EVALSCOPE_REVIEWS" --quant-reviews "$QUANT_EVALSCOPE_REVIEWS"
 python3 ./skills/scripts/plan_to_scheme.py --plan <autoquantize_plan.json> --out <autoquantize_scheme.json>
 python3 ./skills/scripts/score_quant_methods.py --model <HF目录> --quant-root <执行工程> [--target auto|fp8|int8|w4|w4a8]

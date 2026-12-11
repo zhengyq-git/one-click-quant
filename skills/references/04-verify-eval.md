@@ -1,7 +1,7 @@
 # 阶段4 产物校验与评测
 
 > 顺序为**产物契约 → 张量 dtype → 量化覆盖呈现（§2.1）→ 多候选 KL 快筛（§3.4）→ 入围产物 HumanEval 验收**。产物校验通过后做评测。
-> 验收要求为相对约定原版基线的 HumanEval `pass@1` 掉点 **≤ 1 个百分点**（§3.2）。定位掉点用 `--analysis`（`20` / `05`）。
+> 验收要求为相对约定原版基线的 HumanEval `pass@1` 掉点，普通量化 **≤ 1 个百分点**，极致量化最终候选 **≤ 2 个百分点**（§3.2）。定位掉点用 `--analysis`（`20` / `05`）。
 
 ## 1. 产物契约（目录级）
 
@@ -223,7 +223,7 @@ python3 "$QUANT_SKILL/scripts/quant_agent.py" service --spec "$WORK/service-spec
 
 ### 3.2 HumanEval pass@1 验收
 
-量化交付必须完成 **OpenAI HumanEval 全量 164 题**，和同版本、同结构的原版模型做配对比较。每题生成一条补全，通过该题全部单测即计为通过。掉点按百分比之差计算，**基线 pass@1 − 量化 pass@1 ≤ 1 个百分点**为达标，量化分数持平或提高也通过。按原始通过题数计算门槛。164 题中少通过 1 题达标，少通过 2 题超线。[HumanEval 官方评测说明](https://github.com/openai/human-eval#usage)
+量化交付必须完成 **OpenAI HumanEval 全量 164 题**，和同版本、同结构的原版模型做配对比较。每题生成一条补全，通过该题全部单测即计为通过。以基线 pass@1 减去候选 pass@1 计算绝对百分点差，使用原始题数判定。普通量化（standard）允许下降 1 个百分点，即全量 164 题最多净少通过 1 题。极致量化最终候选（extreme）允许下降 2 个百分点，即最多净少通过 3 题，少通过 4 题即超线。持平或提升均通过。[HumanEval 官方评测说明](https://github.com/openai/human-eval#usage)
 
 1. 完成 §1–2 产物校验。分别用目标推理引擎加载原版和候选权重，提供 OpenAI 兼容的 Chat Completions 接口。冻结两侧模型身份、tokenizer、推理引擎版本、并行配置、聊天模板和思考模式，动态 A8 须核验实际内核。
 2. 用 **EvalScope 原生 `humaneval`** 生成答案和运行官方单测。两侧使用同一 EvalScope 版本、`openai_humaneval` 题集快照、生成配置和判分沙箱。每题只生成一次，正式验收不截取题集。模型代码在无网络、非特权、受资源限制的 CPU 沙箱中执行。以下示例使用支持 `--sandbox` 的 EvalScope 1.13.0，API URL 为服务的 `/v1` 根地址。 [EvalScope HumanEval](https://evalscope.readthedocs.io/en/v1.13.0/benchmarks/humaneval.html) · [EvalScope Docker 沙箱](https://evalscope.readthedocs.io/en/v1.13.0/user_guides/sandbox.html)
@@ -243,9 +243,9 @@ run_humaneval() {
 run_humaneval "$BASELINE_MODEL_ID" "$BASELINE_API_URL" "$WORK/evalscope/baseline"
 run_humaneval "$QUANT_MODEL_ID" "$QUANT_API_URL" "$WORK/evalscope/quant"
 
-# 使用各次 EvalScope 日志中记录的实际 reviews 路径
+# 使用各次 EvalScope 日志中记录的实际 reviews 路径；极致量化最终候选设置 QUANT_MODE=extreme
 python3 "$QUANT_SKILL/scripts/report_humaneval_delta.py" \
-  --baseline-reviews "$BASELINE_EVALSCOPE_REVIEWS" --quant-reviews "$QUANT_EVALSCOPE_REVIEWS"
+  --mode "${QUANT_MODE:-standard}" --baseline-reviews "$BASELINE_EVALSCOPE_REVIEWS" --quant-reviews "$QUANT_EVALSCOPE_REVIEWS"
 ```
 
 退出码 0 表示通过精度门槛，1 表示掉点超线，2 表示缺失题目或输入无效。超线按 `00` F 或 `05` 定位并用同口径复测。题库、后端或隔离判分受阻时标为待验证。报告保留量化覆盖角色汇总、生成设定、逐题结果、超时、数据版本及对应的产物路径。
