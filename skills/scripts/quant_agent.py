@@ -17,6 +17,8 @@ from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
+from weight_inventory import inventory
+
 
 KL_METRIC = "pooled_forward_kl_nats_per_token"
 KL_CONTEXT = ("version", "teacher", "teacher_model", "protocol", "backend", "traces_sha256",
@@ -239,6 +241,18 @@ def round_kl(spec, output):
     if type(repeats) is not int or repeats < 1:
         raise ValueError("repeats must be a positive integer")
     gain = number(spec.get("min_kl_gain", 0), "min_kl_gain")
+    expansion = spec.get("expansion")
+    costs = {}
+    if expansion is not None:
+        if not isinstance(expansion, dict) or "min_kl_gain" in spec:
+            raise ValueError("Use an expansion specification or min_kl_gain")
+        objective = expansion["objective"]
+        tolerance = number(expansion["max_kl_regression"], "max_kl_regression")
+        if objective not in ("payload_bytes", "latency_ms", "throughput_tokens_s"):
+            raise ValueError("Unsupported expansion objective")
+        if objective != "payload_bytes":
+            for side in ("incumbent", "candidate"):
+                command(spec[side]["measure"], spec[side]["served_model"])
     log_path = output.resolve()
     for side in ("incumbent", "candidate"):
         artifact = Path(spec[side]["artifact"]).resolve()
@@ -271,14 +285,41 @@ def round_kl(spec, output):
                     protocol = signature
                     values.append(value)
                 metrics[side] = {"values": values, "mean_kl": mean(values), "min_kl": min(values), "max_kl": max(values)}
+                if expansion is not None:
+                    if objective == "payload_bytes":
+                        costs[side] = inventory(model["artifact"])[objective]
+                    else:
+                        log = directory / "measure.json"
+                        run(model["measure"], log)
+                        measurement = json.loads(log.read_text())
+                        if (measurement["served_model"] != model["served_model"]
+                                or measurement["metric"] != objective
+                                or not isinstance(measurement["protocol"], str)
+                                or not measurement["protocol"].strip()):
+                            raise ValueError(f"Invalid performance measurement for {side}")
+                        if side == "incumbent":
+                            performance_protocol = measurement["protocol"]
+                        elif measurement["protocol"] != performance_protocol:
+                            raise ValueError("Performance measurements must share a protocol")
+                        costs[side] = number(measurement["value"], objective)
+                        if costs[side] == 0:
+                            raise ValueError("Expected positive performance measurement")
     except Exception as error:
         write_json(output / "result.json", {"status": "failed", "error": str(error), "best": spec["incumbent"]})
         raise
     advantage = metrics["incumbent"]["min_kl"] - metrics["candidate"]["max_kl"]
     winner = "candidate" if advantage > gain else "incumbent"
+    decision = {}
+    if expansion is not None:
+        improved = (costs["candidate"] > costs["incumbent"] if objective == "throughput_tokens_s"
+                    else costs["candidate"] < costs["incumbent"])
+        within_tolerance = metrics["candidate"]["max_kl"] <= metrics["incumbent"]["min_kl"] + tolerance
+        winner = "candidate" if within_tolerance and improved else "incumbent"
+        decision = {"expansion": {**expansion, "measurements": costs, "within_kl_tolerance": within_tolerance,
+                                  "objective_improved": improved}}
     write_json(output / "result.json", {"status": "complete", "change": change, "winner": winner,
                                         "observed_gap": advantage, "best": spec[winner],
-                                        "metrics": metrics, "protocol": protocol, "acceptance": "kl_screening"})
+                                        "metrics": metrics, "protocol": protocol, "acceptance": "kl_screening", **decision})
 
 
 def main():

@@ -31,9 +31,9 @@ description: >-
 
 使用本仓脚本完成流程。用户给了可用服务或容器时直接复用。只有镜像时，按 [01](references/01-env-docker.md) 准备环境，用实际模型和量化加载入口启动服务，再按 [04 §3.1.1](references/04-verify-eval.md#311-服务适配与冒烟) 核对模型身份、TP 和量化分发。模型加载失败时，按该节定位和适配后复跑冒烟。
 
-- 普通量化按已确认配方构建，检查产物和模块覆盖，启动候选并用 EvalScope 验收。超线时按 `05` 定位并迭代。
-- 极致量化按 [22 §9](references/22-auto-quantize.md) 生成逐模块目标。用户有性能目标且提供目标硬件和负载时，按 [22 §10](references/22-auto-quantize.md) 采集或导入 Trace，再用实测 GEMM 细化位宽计划。
-- 有多个配方时，复用固定 BF16 教师轨迹，用 [`quant_agent.py round`](scripts/quant_agent.py) 执行单项改动、构建、校验、同口径 KL 复测和选优，见 [04 §3.4](references/04-verify-eval.md#34-固定轨迹的-kl-快筛)。在授权范围内清理淘汰权重，保留各轮证据。入围产物做长生成检查和 EvalScope HumanEval 验收。
+- 普通量化按约定范围构建，校验产物与实际内核，做长生成检查和相对同版本原版的 EvalScope HumanEval 验收。超线先修复精度。已有同口径达标权重和证据可直接复用。
+- 极致量化从达标参考继续，执行 [22 §9–10](references/22-auto-quantize.md)：按实际权重体积占比和业务累计 GEMM 耗时筛选，只为有收益的少数热点构建候选。新增 BF16/FP8 主干投影先试 W8A8；使用 DSpark 且草稿含 MoE 时，另验草稿专家 W4A8 和真实投机解码。
+- 用 [单项迭代与验收](references/04-verify-eval.md) 区分精度修复和扩围。前者比较教师 KL 改善，后者按预设 KL 容差和体积或速度收益入围。组合后重跑长生成及全量 HumanEval，相对普通量化参考验证收益。保留已达标参考与每轮证据，预算或热点耗尽时返回已验收最优产物。
 
 ## 执行
 
@@ -64,7 +64,7 @@ description: >-
 | 适配判定、方案菜单、新模型选型与量化工程扩展（`00`） | 执行仓库以外的上游框架维护 |
 | 可执行命令与 scheme/alg 选择 | 集群调度、HF 账号、模型下载 |
 | preprocess / MoE-Quant / scheme 扩展点、任务服务与 Trace | 长期推理服务运维 |
-| 产物契约和 HumanEval 验收（相对 BF16 基线掉点 ≤ 1 个百分点，见 `04`） | 「可行方案」≠ 自动精度合格 |
+| 产物契约和 HumanEval 验收（相对约定原版基线掉点 ≤ 1 个百分点，见 `04`） | 「可行方案」≠ 自动精度合格 |
 | 量化覆盖汇总（角色表及按需明细，见 `04` §2.1） | 匹配评分阶段的权重覆盖预测 |
 | AutoQuantize 计划生成 → `plan_to_scheme.py` → 普通角色方案或极致模式精确模块组（`22`） | 把 plan / Top-10 当已量化产物；跳过 scheme 转换；未注册 EP 却开 `--parallel ep` |
 | 三类路径：llmc / examples / MoE-Quant；Dense·MoE·超大链路（`00`/`03`） | SlimQuant；超大走 llmc；Dense 超大强制量化 |
@@ -101,7 +101,7 @@ description: >-
 
 - [ ] 已完成 `00` 取证 + 适配结论（历史）+ Dense/MoE/超大分支 + 阶段 D（匹配度列表或历史菜单）
 - [ ] 用户已指定或确认具体方案，或明确授权 Agent 代选。涉及不同交付结果的方案取舍已明确。
-- [ ] 模型路径和配置有效，具备可比浮点基线、EvalScope、HumanEval 题库、目标推理后端和隔离评分环境。先通过冒烟，再全量运行。
+- [ ] 模型路径和配置有效，具备同版本可比原版基线、EvalScope、HumanEval 题库、目标推理后端和隔离评分环境。先通过冒烟，再全量运行。
 - [ ] 产物盘空间充足（约源权重规模）
 
 - [ ] 量化报告已包含 `04` §2.1 的角色级覆盖汇总。按需提供全量明细路径。
@@ -122,7 +122,7 @@ python3 ./skills/scripts/check_recipe.py preprocess/recipes/<recipe>   # ls 该�
 python3 ./skills/scripts/check_artifact.py <产物目录> --expect-quant-method <期望值>
 python3 "$QUANT_SKILL/scripts/report_quant_coverage.py" --src "$SOURCE_MODEL" --artifact "$QUANT_MODEL"
 python3 tools/model_xray.py --input_dir <模型目录> --output_dir <输出目录>   # 必须显式 --output_dir
-python3 "$QUANT_SKILL/scripts/report_humaneval_delta.py" --baseline-reviews "$BF16_EVALSCOPE_REVIEWS" --quant-reviews "$QUANT_EVALSCOPE_REVIEWS"
+python3 "$QUANT_SKILL/scripts/report_humaneval_delta.py" --baseline-reviews "$BASELINE_EVALSCOPE_REVIEWS" --quant-reviews "$QUANT_EVALSCOPE_REVIEWS"
 python3 ./skills/scripts/plan_to_scheme.py --plan <autoquantize_plan.json> --out <autoquantize_scheme.json>
 python3 ./skills/scripts/score_quant_methods.py --model <HF目录> --quant-root <执行工程> [--target auto|fp8|int8|w4|w4a8]
 ```

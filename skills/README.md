@@ -37,7 +37,7 @@
 | 文档 | 何时读 |
 |------|--------|
 | [20-analysis.md](references/20-analysis.md) | `main.py --analysis` 敏感层诊断 |
-| [22-auto-quantize.md](references/22-auto-quantize.md) | AutoQuantize、Trace、GEMM 实测位宽计划 |
+| [22-auto-quantize.md](references/22-auto-quantize.md) | 普通量化达标后按体积和 GEMM 耗时筛热点，DSpark 草稿 MoE 试验与组合验收 |
 | [experiences.md](references/experiences.md) | 易误读边界（不重复正文流程） |
 
 ## 脚本
@@ -45,6 +45,8 @@
 | 脚本 | 用途 |
 |------|------|
 | [scripts/quant_agent.py](scripts/quant_agent.py) | 校验或启动任务服务，运行单项配方迭代与同口径 KL 选优 |
+| [scripts/shortlist_hotspots.py](scripts/shortlist_hotspots.py) | 合并体积、GEMM 热点榜，按目标收益和预算选主模型实验 |
+| [scripts/weight_inventory.py](scripts/weight_inventory.py) | 读取 checkpoint 实际张量字节，按角色给出体积占比 |
 | [scripts/profile_kernel_trace.py](scripts/profile_kernel_trace.py) | 采集或导入单 rank PyTorch Chrome Trace，供 GEMM 位宽求解使用 |
 | [scripts/check_recipe.py](scripts/check_recipe.py) | 校验 preprocess recipe |
 | [scripts/check_artifact.py](scripts/check_artifact.py) | 校验量化产物契约 |
